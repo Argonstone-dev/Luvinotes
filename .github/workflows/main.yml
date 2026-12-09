@@ -1,0 +1,156 @@
+name: AI Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model OpenRouter (contoh: deepseek/deepseek-chat-v3.1:free)"
+        required: true
+        type: string
+      prompt:
+        description: "Mau dibikinin apa? (project + build workflow)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout (pakai PAT biar push bisa memicu workflow lain)
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT }}
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Jalankan agent
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MODEL: ${{ inputs.model }}
+          USER_PROMPT: ${{ inputs.prompt }}
+        run: |
+          python - <<'PY'
+          import json, os, re, sys, urllib.request, urllib.error
+
+          model = os.environ["MODEL"].strip()
+          user_prompt = os.environ["USER_PROMPT"].strip()
+          api_key = os.environ["OPENROUTER_API_KEY"]
+
+          SYSTEM = """You are an autonomous coding agent running inside a GitHub Actions runner.
+          Create a complete, working project for the user's request.
+
+          Reply with ONLY a single JSON object, no markdown fences, no commentary:
+          {
+            "summary": "one-line description of what you built",
+            "files": [
+              {"path": "relative/path/file.ext", "content": "full file content"}
+            ]
+          }
+
+          Rules:
+          - Paths must be relative to the repo root. No absolute paths, no "..".
+          - Include EVERY file needed (source, config, README, dependency files).
+          - You MUST include .github/workflows/build.yml that builds the project
+            automatically on `push` (and workflow_dispatch), and uploads the build
+            output with actions/upload-artifact@v4.
+          - Do NOT create or modify .github/workflows/ai-agent.yml.
+          - Never print or hardcode secrets.
+          - Escape the JSON properly (newlines as \\n, quotes as \\").
+          """
+
+          body = json.dumps({
+              "model": model,
+              "messages": [
+                  {"role": "system", "content": SYSTEM},
+                  {"role": "user", "content": user_prompt},
+              ],
+              "temperature": 0.2,
+          }).encode()
+
+          req = urllib.request.Request(
+              "https://openrouter.ai/api/v1/chat/completions",
+              data=body,
+              headers={
+                  "Authorization": "Bearer " + api_key,
+                  "Content-Type": "application/json",
+                  "HTTP-Referer": "https://github.com",
+                  "X-Title": "GH Actions AI Agent",
+              },
+          )
+
+          try:
+              with urllib.request.urlopen(req, timeout=600) as r:
+                  data = json.load(r)
+          except urllib.error.HTTPError as e:
+              print("OpenRouter error:", e.code, e.read().decode()[:500])
+              sys.exit(1)
+
+          try:
+              text = data["choices"][0]["message"]["content"]
+          except Exception:
+              print("Respon aneh dari OpenRouter:", json.dumps(data)[:800])
+              sys.exit(1)
+
+          # bersihin code fence kalau model bandel
+          text = text.strip()
+          text = re.sub(r"^```(?:json)?\s*", "", text)
+          text = re.sub(r"\s*```$", "", text)
+          start, end = text.find("{"), text.rfind("}")
+          if start == -1 or end == -1:
+              print("Output model bukan JSON:\n", text[:800])
+              sys.exit(1)
+
+          try:
+              result = json.loads(text[start:end + 1])
+          except json.JSONDecodeError as e:
+              print("JSON invalid:", e)
+              print(text[:800])
+              sys.exit(1)
+
+          files = result.get("files", [])
+          if not files:
+              print("Model nggak ngasih file sama sekali.")
+              sys.exit(1)
+
+          BLOCKED = {".github/workflows/ai-agent.yml"}
+          written = 0
+          for f in files:
+              path = os.path.normpath(f.get("path", "")).replace("\\", "/")
+              if not path or path.startswith("/") or path.startswith("..") or "/../" in path:
+                  print("Skip path berbahaya:", path)
+                  continue
+              if path in BLOCKED or path.startswith(".git/"):
+                  print("Skip path terlarang:", path)
+                  continue
+              d = os.path.dirname(path)
+              if d:
+                  os.makedirs(d, exist_ok=True)
+              with open(path, "w", encoding="utf-8") as fh:
+                  fh.write(f.get("content", ""))
+              print("Ditulis:", path)
+              written += 1
+
+          with open("/tmp/summary.txt", "w") as fh:
+              fh.write(result.get("summary", "AI generated project"))
+
+          print(f"Selesai: {written} file")
+          PY
+
+      - name: Commit dan push
+        run: |
+          git config user.name "ai-agent[bot]"
+          git config user.email "ai-agent@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nggak ada perubahan."
+            exit 0
+          fi
+          git commit -m "AI Agent: $(cat /tmp/summary.txt | head -c 100)"
+          git push
