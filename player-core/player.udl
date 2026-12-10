@@ -1,0 +1,96 @@
+namespace PlayerCore;
+
+interface PlayerEngine {
+    constructor();
+    
+    // Playback control
+    void open(String url, Map<String, String>? options);
+    void play();
+    void pause();
+    void stop();
+    void seek(int64 positionMs);
+    void setSpeed(float speed);
+    void setVolume(float volume);
+    
+    // Track selection
+    List<AudioTrack> getAudioTracks();
+    void selectAudioTrack(int32 index);
+    List<SubtitleTrack> getSubtitleTracks();
+    void selectSubtitleTrack(int32 index);
+    void setSubtitleDelay(int64 delayMs);
+    void setSubtitleStyle(SubtitleStyle style);
+    
+    // Video
+    void setAspectRatio(AspectRatio ratio);
+    void setSurface(Surface surface);
+    Size getVideoSize();
+    
+    // State
+    PlayerState getState();
+    int64 getPosition();
+    int64 getDuration();
+    float getSpeed();
+    
+    // Events (callbacks)
+    callback OnStateChanged(PlayerState state);
+    callback OnPositionChanged(int64 position, int64 duration);
+    callback OnError(String message);
+    callback OnBuffering(bool buffering);
+    callback OnTracksUpdated();
+    
+    // Lifecycle
+    void prepareAsync();
+    void release();
+};
+
+enum PlayerState {
+    Idle,
+    Preparing,
+    Prepared,
+    Playing,
+    Paused,
+    Buffering,
+    Completed,
+    Error
+};
+
+enum AspectRatio {
+    Fit,
+    Fill,
+    Crop,
+    Ratio16_9,
+    Ratio4_3
+};
+
+record AudioTrack {
+    int32 index;
+    String name;
+    String language;
+    String codec;
+    int32 channels;
+    int32 sampleRate;
+};
+
+record SubtitleTrack {
+    int32 index;
+    String name;
+    String language;
+    bool isExternal;
+    String path;
+};
+
+record SubtitleStyle {
+    float fontSize;
+    int32 fontColor;      // ARGB
+    int32 outlineColor;   // ARGB
+    int32 backgroundColor; // ARGB
+    bool bold;
+    bool italic;
+    int32 alignment;      // 1=bottom-left, 2=bottom-center, 3=bottom-right
+    int32 marginV;
+};
+
+record Size {
+    int32 width;
+    int32 height;
+};
