@@ -16,6 +16,9 @@ cli = ["uniffi/cli"]
 [dependencies]
 uniffi = "0.28.3"
 
+[build-dependencies]
+uniffi_build = "0.28.3"
+
 [[bin]]
 name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
