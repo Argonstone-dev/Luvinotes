@@ -1,0 +1,15 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+
+# Rust
+player-core/target/
+Cargo.lock.bak
+
+# Hasil generate CI (jangan di-commit)
+app/src/main/jniLibs/
+app/src/main/java/uniffi/

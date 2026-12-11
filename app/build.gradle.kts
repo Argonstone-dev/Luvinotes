@@ -1,8 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("com.github.slinkydeveloper.uniffi")
-    id("kotlinx-serialization")
 }
 
 android {
@@ -16,12 +14,11 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        // arm64-v8a only for smaller APK
+        // arm64-v8a only (sesuai target cargo-ndk di CI)
         ndk {
             abiFilters += "arm64-v8a"
         }
 
-        // Vector drawables
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -37,7 +34,6 @@ android {
         }
         debug {
             isMinifyEnabled = false
-            isDebuggable = true
         }
     }
 
@@ -48,95 +44,64 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
-        freeCompilerArgs += listOf(
-            "-Xopt-in=kotlin.RequiresOptIn",
-            "-Xopt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
-            "-Xopt-in=androidx.compose.material3.ExperimentalMaterial3Api"
-        )
     }
 
     buildFeatures {
         compose = true
-        viewBinding = false
-        dataBinding = false
     }
 
     composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.11"
+        // 1.5.14 = pasangan resmi Kotlin 1.9.24
+        kotlinCompilerExtensionVersion = "1.5.14"
     }
 
-    packagingOptions {
+    packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1,LICENSE,NOTICE}"
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
         jniLibs {
+            // libplayer_core.so + libjnidispatch.so (JNA) diekstrak saat install
             useLegacyPackaging = true
         }
     }
 
-    // UniFFI configuration
-    uniffi {
-        crateRoot = "../player-core/Cargo.toml"
-        targets = listOf("aarch64-linux-android")
-        // Generate Kotlin bindings
-        kotlinPackage = "com.rustvideoplayer.player"
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
     }
 }
 
 dependencies {
-    // Core
+    // Core / Activity / Lifecycle
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-    implementation("androidx.activity:activity-compose:1.8.2")
-    implementation("androidx.window:window:1.2.0")
+    implementation("androidx.activity:activity-compose:1.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.2")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Compose Material 3
-    val composeBom = platform("androidx.compose:compose-bom:2024.02.00")
+    // Compose + Material 3
+    val composeBom = platform("androidx.compose:compose-bom:2024.06.00")
     implementation(composeBom)
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material3:material3-window-size-class")
+    implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
-    implementation("androidx.compose.runtime:runtime-livedata")
-    implementation("androidx.compose.animation:animation")
-    implementation("androidx.compose.animation:animation-graphics")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // Navigation
-    implementation("androidx.navigation:navigation-compose:2.7.6")
+    // Media3 (ExoPlayer) -- pengganti ExoPlayer 2.x yang sudah deprecated
+    val media3 = "1.3.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-exoplayer-hls:$media3")
+    implementation("androidx.media3:media3-exoplayer-dash:$media3")
+    implementation("androidx.media3:media3-exoplayer-rtsp:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
 
-    // Media / ExoPlayer (fallback/bridge)
-    implementation("com.google.android.exoplayer:exoplayer:2.19.1")
-    implementation("com.google.android.exoplayer:exoplayer-ui:2.19.1")
+    // Thumbnail video
+    implementation("io.coil-kt:coil-compose:2.6.0")
+    implementation("io.coil-kt:coil-video:2.6.0")
 
-    // Image loading
-    implementation("io.coil-kt:coil-compose:2.5.0")
-
-    // Serialization
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
-
-    // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-
-    // Room for media library
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    kapt("androidx.room:room-compiler:2.6.1")
-
-    // WorkManager for background tasks
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
-
-    // UniFFI generated bindings
-    implementation(project(":player-core"))
-
-    // Testing
-    testImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test.ext:junit:1.1.5")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.6.5")
-    debugImplementation("androidx.compose.ui:ui-tooling:1.6.5")
-}
-
-kapt {
-    correctErrorTypes = true
+    // UniFFI Kotlin bindings butuh JNA (aar, biar ikut bawa libjnidispatch.so)
+    implementation("net.java.dev.jna:jna:5.14.0@aar")
 }

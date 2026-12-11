@@ -1,87 +1,25 @@
 # RustVideoPlayer
 
-Lightweight Android video player with Rust playback core (FFmpeg) and Material 3 Jetpack Compose UI.
+Pemutar video Android: UI Jetpack Compose + Material 3, playback lewat Media3 (ExoPlayer),
+dan **Rust core** (UniFFI) untuk parsing subtitle eksternal (.srt / .vtt).
 
-## Architecture
+## Arsitektur
 
-- **Core**: Rust crate (`player-core`) using `ffmpeg-next` for decoding, exposed via UniFFI
-- **Bridge**: Auto-generated Kotlin bindings from UniFFI
 - **UI**: Kotlin + Jetpack Compose Material 3 (dynamic color, edge-to-edge)
-- **Build**: Gradle + Cargo, arm64-v8a only, R8/minify enabled
+- **Playback**: Media3 ExoPlayer (HLS, DASH, RTSP, file lokal, stream http/https)
+- **Rust core** (`player-core/`): parser SRT/VTT, diekspos ke Kotlin lewat UniFFI proc-macro
+- **Build**: Gradle + cargo-ndk, arm64-v8a saja
 
-## Features
+## Fitur
 
-- Plays MP4, MKV, AVI, WebM, MOV, FLV, TS, HEVC, VP9, AV1
-- Hardware decoding with software fallback
-- Subtitles: embedded + external (.srt, .ass, .vtt)
-- Multiple audio/subtitle track selection
-- Playback speed 0.25x–4x
-- Gesture controls (brightness, volume, seek, zoom, 2x long-press)
-- Aspect ratio modes
-- Resume playback, PiP, background audio
-- Open from storage, intent, network URLs
-- Screen lock, sleep timer
-- Folder library with thumbnails, search
-- Settings: theme, dynamic color, decoder, subtitle style
+- Library video dari MediaStore (grid/list, thumbnail, filter folder, search)
+- Buka file lewat file picker, intent VIEW, atau URL stream
+- Gesture: tap, double-tap +/-10 detik, geser kiri = brightness, kanan = volume, horizontal = seek
+- Kecepatan 0.25x - 4x, aspect ratio (Fit / Fill / Zoom), rotate, screen lock
+- Pilih audio track & subtitle embedded, load subtitle eksternal (.srt / .vtt) lewat Rust core
+- Sleep timer, Picture-in-Picture, resume posisi terakhir
+- Pengaturan: tema (System / Light / Dark / Amoled), dynamic color, PiP, ukuran subtitle
 
-## Building
+## Build
 
-### Prerequisites
-
-- Rust 1.75+ (`rustup target add aarch64-linux-android`)
-- Android SDK/NDK (API 24+)
-- JDK 17
-- `cargo install cargo-ndk uniffi-bindgen`
-
-### Debug Build
-
-```bash
-./gradlew assembleDebug
-```
-
-Output: `app/build/outputs/apk/debug/app-debug.apk`
-
-### Release Build
-
-```bash
-./gradlew assembleRelease
-```
-
-## Project Structure
-
-```
-RustVideoPlayer/
-├── player-core/           # Rust crate (UniFFI)
-│   ├── src/
-│   │   ├── lib.rs
-│   │   ├── player.rs
-│   │   ├── subtitle.rs
-│   │   └── ffi.rs
-│   ├── Cargo.toml
-│   └── player.udl         # UniFFI interface definition
-├── app/                   # Android app
-│   ├── src/main/
-│   │   ├── java/com/rustvideoplayer/
-│   │   │   ├── MainActivity.kt
-│   │   │   ├── player/
-│   │   │   │   ├── PlayerEngine.kt
-│   │   │   │   ├── PlayerViewModel.kt
-│   │   │   │   └── GestureDetector.kt
-│   │   │   ├── ui/
-│   │   │   │   ├── home/
-│   │   │   │   ├── player/
-│   │   │   │   └── settings/
-│   │   │   └── model/
-│   │   ├── res/
-│   │   └── AndroidManifest.xml
-│   ├── build.gradle.kts
-│   └── proguard-rules.pro
-├── gradle/
-├── build.gradle.kts
-├── settings.gradle.kts
-└── .github/workflows/build.yml
-```
-
-## License
-
-MIT
+Lihat `BUILD_INSTRUCTIONS.md`. Di GitHub Actions cukup push ke `main`, APK ada di Artifacts.

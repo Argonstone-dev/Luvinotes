@@ -1,11 +1,16 @@
 package com.rustvideoplayer.ui.player
 
-import android.graphics.SurfaceTexture
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
-import android.view.Surface
-import androidx.compose.foundation.ExperimentalFoundationApi
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,447 +18,562 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SliderThumb
-import androidx.compose.material3.SliderTrack
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.blendMode
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.awaitFirstDown
-import androidx.compose.ui.input.pointer.awaitPointerEventScope
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil3.compose.AsyncImage
-import coil3.compose.requestSuccess
-import coil3.request.ImageRequest
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.rustvideoplayer.RustVideoPlayerApp
+import com.rustvideoplayer.player.PlayerViewModel
+import com.rustvideoplayer.ui.components.ChoiceDialog
+import com.rustvideoplayer.ui.components.OptionRow
+import com.rustvideoplayer.util.findActivity
+import com.rustvideoplayer.util.formatTime
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+private enum class Dlg { None, Speed, Aspect, Audio, Subtitle, Sleep }
+
+private val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)
+private val SLEEP_MINUTES = listOf(0, 15, 30, 45, 60)
+
+@OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(videoUri: Uri) {
-    val viewModel: PlayerViewModel = viewModel(factory = PlayerViewModelFactory(videoUri))
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val position by viewModel.position.collectAsStateWithLifecycle()
-    val duration by viewModel.duration.collectAsStateWithLifecycle()
-    val showControls by viewModel.showControls.collectAsStateWithLifecycle()
-    val isLocked by viewModel.isLocked.collectAsStateWithLifecycle()
-    val speed by viewModel.speed.collectAsStateWithLifecycle()
-    val volume by viewModel.volume.collectAsStateWithLifecycle()
-    val buffering by viewModel.buffering.collectAsStateWithLifecycle()
-    val error by viewModel.error.collectAsStateWithLifecycle()
-    val videoSize by viewModel.videoSize.collectAsStateWithLifecycle()
-    val isPiPMode by viewModel.isPiPMode.collectAsStateWithLifecycle()
-
-    var surfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showSpeed by remember { mutableStateOf(false) }
-    var showAudioTracks by remember { mutableStateOf(false) }
-    var showSubtitleTracks by remember { mutableStateOf(false) }
-    var showAspectRatio by remember { mutableStateOf(false) }
-
-    LaunchedEffect(videoUri) {
-        viewModel.openVideo(videoUri)
-    }
-
-    // Apply surface to player
-    DisposableEffect(surfaceTexture, viewModel) {
-        if (surfaceTexture != null) {
-            viewModel.setSurfaceTexture(surfaceTexture)
-        }
-        onDispose { viewModel.setSurfaceTexture(null) }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        // Video surface
-        AndroidVideoSurface(
-            modifier = Modifier.fillMaxSize(),
-            onSurfaceTextureAvailable = { texture -> surfaceTexture = texture },
-            onSurfaceTextureDestroyed = { surfaceTexture = null }
-        )
-
-        // Buffering indicator
-        if (buffering) {
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.CircularProgressIndicator(color = Color.White)
-            }
-        }
-
-        // Error overlay
-        error?.let { msg ->
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(androidx.compose.material.icons.Icons.Filled.ErrorOutline, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
-                    Text(msg, color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 16.dp, horizontal = 24.dp))
-                    Button(onClick = { viewModel.openVideo(videoUri) }, modifier = Modifier.padding(top = 24.dp)) {
-                        Text("Retry")
-                    }
-                }
-            }
-        }
-
-        // Controls overlay
-        AnimatedVisibility(visible = showControls && !isLocked) {
-            PlayerControls(
-                viewModel = viewModel,
-                position = position,
-                duration = duration,
-                speed = speed,
-                volume = volume,
-                showSettings = { showSettings = true },
-                showSpeed = { showSpeed = true },
-                showAudioTracks = { showAudioTracks = true },
-                showSubtitleTracks = { showSubtitleTracks = true },
-                showAspectRatio = { showAspectRatio = true },
-                toggleLock = { viewModel.setLocked(true) },
-                enterPiP = { viewModel.enterPictureInPicture() },
-                onTap = { viewModel.toggleControls() },
-                onSeek = { delta -> viewModel.seekTo((position + (delta * duration)).coerceIn(0, duration)) }
-            )
-        }
-
-        // Lock indicator
-        AnimatedVisibility(visible = isLocked) {
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
-                Icon(androidx.compose.material.icons.Icons.Filled.Lock, contentDescription = "Screen locked", tint = Color.White, modifier = Modifier.size(48.dp))
-            }
-        }
-
-        // Settings bottom sheet
-        if (showSettings) {
-            SettingsBottomSheet(
-                viewModel = viewModel,
-                onDismiss = { showSettings = false },
-                showSpeed = { showSettings = false; showSpeed = true },
-                showAudioTracks = { showSettings = false; showAudioTracks = true },
-                showSubtitleTracks = { showSettings = false; showSubtitleTracks = true },
-                showAspectRatio = { showSettings = false; showAspectRatio = true }
-            )
-        }
-
-        // Speed bottom sheet
-        if (showSpeed) {
-            SpeedBottomSheet(currentSpeed = speed, onSpeedSelected = { viewModel.setSpeed(it); showSpeed = false })
-        }
-
-        // Audio tracks bottom sheet
-        if (showAudioTracks) {
-            TrackSelectionBottomSheet(
-                title = "Audio Tracks",
-                tracks = viewModel.audioTracks.value.map { it.name },
-                selectedIndex = viewModel.selectedAudioTrack.value,
-                onSelect = { viewModel.selectAudioTrack(it); showAudioTracks = false },
-                onDismiss = { showAudioTracks = false }
-            )
-        }
-
-        // Subtitle tracks bottom sheet
-        if (showSubtitleTracks) {
-            TrackSelectionBottomSheet(
-                title = "Subtitle Tracks",
-                tracks = viewModel.subtitleTracks.value.map { it.name },
-                selectedIndex = viewModel.selectedSubtitleTrack.value,
-                onSelect = { viewModel.selectSubtitleTrack(it); showSubtitleTracks = false },
-                onDismiss = { showSubtitleTracks = false }
-            )
-        }
-
-        // Aspect ratio bottom sheet
-        if (showAspectRatio) {
-            AspectRatioBottomSheet(currentRatio = viewModel.aspectRatio.value, onRatioSelected = { viewModel.setAspectRatio(it); showAspectRatio = false })
-        }
-    }
-}
-
-@Composable
-fun AndroidVideoSurface(
-    modifier: Modifier = Modifier,
-    onSurfaceTextureAvailable: (SurfaceTexture) -> Unit,
-    onSurfaceTextureDestroyed: () -> Unit
+fun PlayerScreen(
+    uri: Uri,
+    inPip: Boolean,
+    onBack: () -> Unit,
+    onEnterPip: () -> Unit
 ) {
-    androidx.compose.ui.viewinterop.AndroidView(
-        factory = { ctx ->
-            android.view.TextureView(ctx).apply {
-                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                        onSurfaceTextureAvailable(surface)
-                    }
-                    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
-                    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                        onSurfaceTextureDestroyed()
-                        return true
-                    }
-                    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
-                }
-            }
-        },
-        modifier = modifier
+    val vm: PlayerViewModel = viewModel()
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    val settings = (context.applicationContext as RustVideoPlayerApp).settings
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var showControls by remember { mutableStateOf(true) }
+    var locked by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf(Dlg.None) }
+    var resizeIndex by remember { mutableIntStateOf(0) }
+    var landscape by remember { mutableStateOf(false) }
+    var sliderDragging by remember { mutableStateOf(false) }
+    var sliderValue by remember { mutableFloatStateOf(0f) }
+
+    val resizeModes = listOf(
+        "Fit" to AspectRatioFrameLayout.RESIZE_MODE_FIT,
+        "Fill" to AspectRatioFrameLayout.RESIZE_MODE_FILL,
+        "Zoom" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     )
-}
 
-@Composable
-fun PlayerControls(
-    viewModel: PlayerViewModel,
-    position: Long,
-    duration: Long,
-    speed: Float,
-    volume: Float,
-    showSettings: () -> Unit,
-    showSpeed: () -> Unit,
-    showAudioTracks: () -> Unit,
-    showSubtitleTracks: () -> Unit,
-    showAspectRatio: () -> Unit,
-    toggleLock: () -> Unit,
-    enterPiP: () -> Unit,
-    onTap: () -> Unit,
-    onSeek: (Float) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Top bar
-        TopAppBar(
-            modifier = Modifier.fillMaxWidth(),
-            title = { Text("Playing", color = Color.White, fontWeight = FontWeight.Medium) },
-            navigationIcon = { IconButton(onClick = { /* navigate back */ }) { Icon(androidx.compose.material.icons.Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White) } },
-            actions = {
-                IconButton(onClick = enterPiP) { Icon(androidx.compose.material.icons.Icons.Filled.PictureInPicture, contentDescription = "PiP", tint = Color.White) }
-                IconButton(onClick = toggleLock) { Icon(androidx.compose.material.icons.Icons.Filled.LockOpen, contentDescription = "Lock", tint = Color.White) }
-                IconButton(onClick = showSettings) { Icon(androidx.compose.material.icons.Icons.Filled.Settings, contentDescription = "Settings", tint = Color.White) }
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
+        if (picked != null) vm.loadExternalSubtitle(picked)
+    }
+
+    LaunchedEffect(uri) { vm.open(uri) }
+
+    BackHandler(onBack = onBack)
+
+    // Fullscreen immersive + layar tetap nyala selama di layar player
+    DisposableEffect(activity) {
+        val window = activity?.window
+        val controller = window?.let { WindowInsetsControllerCompat(it, it.decorView) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            vm.close()
+        }
+    }
+
+    // Pause kalau app masuk background (PiP tidak memicu ON_STOP)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                vm.pause()
+                vm.savePosition()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Sembunyikan kontrol otomatis
+    LaunchedEffect(showControls, vm.isPlaying, dialog) {
+        if (showControls && vm.isPlaying && dialog == Dlg.None) {
+            delay(4000)
+            showControls = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    player = vm.player
+                }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+            update = { view -> view.resizeMode = resizeModes[resizeIndex].second }
         )
 
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
-
-        // Seek bar
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, bottom = 8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text(formatTime(position), color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
-                androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
-                Text(formatTime(duration), color = Color.White, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
-            }
-            Slider(
-                value = if (duration > 0) position.toFloat() / duration else 0f,
-                onValueChange = { onSeek(it) },
-                onValueChangeFinished = { viewModel.seekTo((it * duration).toLong()) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.4f)
-                )
-            )
-        }
-
-        // Center controls
-        Row(modifier = Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { viewModel.seekTo((position - 10000).coerceIn(0, duration)) }) {
-                Icon(androidx.compose.material.icons.Icons.Filled.Replay10, contentDescription = "Rewind 10s", tint = Color.White, modifier = Modifier.size(32.dp))
-            }
-            Card(
-                onClick = { viewModel.togglePlayPause() },
-                shape = RoundedCornerShape(1000.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White, contentColor = Color.Black),
-                modifier = Modifier.size(64.dp)
-            ) {
-                Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (viewModel.state.value is PlayerViewModel.PlaybackState.Playing)
-                            androidx.compose.material.icons.Icons.Filled.Pause
-                        else
-                            androidx.compose.material.icons.Icons.Filled.PlayArrow,
-                        contentDescription = if (viewModel.state.value is PlayerViewModel.PlaybackState.Playing) "Pause" else "Play",
-                        tint = Color.Black,
-                        modifier = Modifier.size(32.dp)
+        // Lapisan gesture: tap, double-tap, geser (seek / volume / brightness)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(locked) {
+                    detectTapGestures(
+                        onTap = { showControls = !showControls },
+                        onDoubleTap = { offset ->
+                            if (!locked) {
+                                if (offset.x < size.width / 2) vm.seekBy(-10_000L) else vm.seekBy(10_000L)
+                            }
+                        }
                     )
                 }
-            }
-            IconButton(onClick = { viewModel.seekTo((position + 10000).coerceIn(0, duration)) }) {
-                Icon(androidx.compose.material.icons.Icons.Filled.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                .pointerInput(locked) {
+                    if (locked) return@pointerInput
+                    // 0 = belum ditentukan, 1 = seek, 2 = volume, 3 = brightness
+                    var mode = 0
+                    var startX = 0f
+                    var accX = 0f
+                    var accY = 0f
+                    var startPos = 0L
+                    var startVolume = 0f
+                    var startBrightness = 0f
+                    var pendingSeek = -1L
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            mode = 0
+                            startX = offset.x
+                            accX = 0f
+                            accY = 0f
+                            pendingSeek = -1L
+                            startPos = vm.player.currentPosition
+                            startVolume = currentVolume(context)
+                            startBrightness = currentBrightness(activity)
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            accX += dragAmount.x
+                            accY += dragAmount.y
+                            if (mode == 0 && (abs(accX) > 24f || abs(accY) > 24f)) {
+                                mode = if (abs(accX) > abs(accY)) {
+                                    1
+                                } else if (startX < size.width / 2) {
+                                    3
+                                } else {
+                                    2
+                                }
+                            }
+                            when (mode) {
+                                1 -> {
+                                    val max = if (vm.durationMs > 0) vm.durationMs else Long.MAX_VALUE
+                                    val target = (startPos + (accX / size.width * 90_000f).toLong())
+                                        .coerceIn(0L, max)
+                                    pendingSeek = target
+                                    vm.showOverlay(formatTime(target))
+                                }
+                                2 -> {
+                                    val v = (startVolume - accY / size.height * 1.2f).coerceIn(0f, 1f)
+                                    setVolume(context, v)
+                                    vm.showOverlay("Volume ${(v * 100).toInt()}%")
+                                }
+                                3 -> {
+                                    val b = (startBrightness - accY / size.height * 1.2f).coerceIn(0.02f, 1f)
+                                    setBrightness(activity, b)
+                                    vm.showOverlay("Brightness ${(b * 100).toInt()}%")
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            if (mode == 1 && pendingSeek >= 0L) vm.seekTo(pendingSeek)
+                            mode = 0
+                        },
+                        onDragCancel = { mode = 0 }
+                    )
+                }
+        )
+
+        // Subtitle eksternal (hasil parse Rust)
+        val cue = vm.cueText
+        if (cue != null) {
+            Text(
+                text = cue,
+                color = Color.White,
+                fontSize = settings.subtitleSize.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        start = 24.dp,
+                        end = 24.dp,
+                        bottom = if (showControls && !inPip && !locked) 120.dp else 32.dp
+                    )
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
+
+        if (vm.buffering && vm.errorMessage == null) {
+            CircularProgressIndicator(
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        val overlay = vm.overlayText
+        if (overlay != null && !inPip) {
+            Text(
+                text = overlay,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+
+        val error = vm.errorMessage
+        if (error != null && !inPip) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Playback error", color = Color.White)
+                Text(error, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, textAlign = TextAlign.Center)
+                Button(onClick = { vm.retry() }, modifier = Modifier.padding(top = 12.dp)) {
+                    Text("Retry")
+                }
             }
         }
 
-        // Bottom controls
-        Row(modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = showSpeed) { Icon(androidx.compose.material.icons.Icons.Filled.Speed, contentDescription = "Speed: ${speed}x", tint = Color.White) }
-                IconButton(onClick = showAudioTracks) { Icon(androidx.compose.material.icons.Icons.Filled.AudioTrack, contentDescription = "Audio tracks", tint = Color.White) }
-                IconButton(onClick = showSubtitleTracks) { Icon(androidx.compose.material.icons.Icons.Filled.ClosedCaption, contentDescription = "Subtitles", tint = Color.White) }
-                IconButton(onClick = showAspectRatio) { Icon(androidx.compose.material.icons.Icons.Filled.AspectRatio, contentDescription = "Aspect ratio", tint = Color.White) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = { viewModel.setVolume(if (volume > 0) 0f else 1f) }) {
-                    Icon(if (volume > 0) androidx.compose.material.icons.Icons.Filled.VolumeUp else androidx.compose.material.icons.Icons.Filled.VolumeOff, contentDescription = "Volume", tint = Color.White)
+        if (!inPip && showControls) {
+            if (locked) {
+                IconButton(
+                    onClick = {
+                        locked = false
+                        vm.showOverlay("Unlocked")
+                    },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .safeDrawingPadding()
+                        .padding(16.dp)
+                        .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+                ) {
+                    Icon(Icons.Filled.Lock, contentDescription = "Unlock", tint = Color.White)
                 }
-                Slider(
-                    value = volume,
-                    onValueChange = { viewModel.setVolume(it) },
-                    modifier = Modifier.width(100.dp),
-                    colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.4f))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.4f))
+                        .safeDrawingPadding()
+                ) {
+                    // Top bar
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Text(
+                            text = vm.title,
+                            color = Color.White,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Center controls
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalArrangement = Arrangement.spacedBy(32.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { vm.seekBy(-10_000L) }, modifier = Modifier.size(56.dp)) {
+                            Icon(Icons.Filled.Replay10, "Back 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
+                        }
+                        IconButton(onClick = { vm.togglePlay() }, modifier = Modifier.size(72.dp)) {
+                            Icon(
+                                imageVector = if (vm.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (vm.isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(56.dp)
+                            )
+                        }
+                        IconButton(onClick = { vm.seekBy(10_000L) }, modifier = Modifier.size(56.dp)) {
+                            Icon(Icons.Filled.Forward10, "Forward 10 seconds", tint = Color.White, modifier = Modifier.size(36.dp))
+                        }
+                    }
+
+                    // Bottom bar
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        val duration = vm.durationMs.coerceAtLeast(1L).toFloat()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = formatTime(if (sliderDragging) sliderValue.toLong() else vm.positionMs),
+                                color = Color.White,
+                                fontSize = 12.sp
+                            )
+                            Slider(
+                                value = if (sliderDragging) sliderValue else vm.positionMs.toFloat().coerceIn(0f, duration),
+                                onValueChange = {
+                                    sliderDragging = true
+                                    sliderValue = it
+                                },
+                                onValueChangeFinished = {
+                                    vm.seekTo(sliderValue.toLong())
+                                    sliderDragging = false
+                                },
+                                valueRange = 0f..duration,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 8.dp)
+                            )
+                            Text(text = formatTime(vm.durationMs), color = Color.White, fontSize = 12.sp)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = {
+                                locked = true
+                                showControls = true
+                                vm.showOverlay("Locked")
+                            }) {
+                                Icon(Icons.Filled.Lock, "Lock", tint = Color.White)
+                            }
+                            TextButton(onClick = { dialog = Dlg.Speed }) {
+                                Text(speedLabel(vm.speed), color = Color.White)
+                            }
+                            IconButton(onClick = { dialog = Dlg.Aspect }) {
+                                Icon(Icons.Filled.AspectRatio, "Aspect ratio", tint = Color.White)
+                            }
+                            IconButton(onClick = { dialog = Dlg.Audio }) {
+                                Icon(Icons.Filled.Audiotrack, "Audio tracks", tint = Color.White)
+                            }
+                            IconButton(onClick = { dialog = Dlg.Subtitle }) {
+                                Icon(Icons.Filled.Subtitles, "Subtitles", tint = Color.White)
+                            }
+                            IconButton(onClick = { dialog = Dlg.Sleep }) {
+                                Icon(Icons.Filled.Timer, "Sleep timer", tint = Color.White)
+                            }
+                            IconButton(onClick = {
+                                landscape = !landscape
+                                activity?.requestedOrientation = if (landscape) {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                }
+                            }) {
+                                Icon(Icons.Filled.ScreenRotation, "Rotate", tint = Color.White)
+                            }
+                            IconButton(onClick = onEnterPip) {
+                                Icon(Icons.Filled.PictureInPictureAlt, "Picture in picture", tint = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    when (dialog) {
+        Dlg.None -> Unit
+
+        Dlg.Speed -> ChoiceDialog(
+            title = "Playback speed",
+            options = SPEEDS.map { speedLabel(it) },
+            selectedIndex = SPEEDS.indexOf(vm.speed),
+            onSelect = {
+                vm.setSpeed(SPEEDS[it])
+                dialog = Dlg.None
+            },
+            onDismiss = { dialog = Dlg.None }
+        )
+
+        Dlg.Aspect -> ChoiceDialog(
+            title = "Aspect ratio",
+            options = resizeModes.map { it.first },
+            selectedIndex = resizeIndex,
+            onSelect = {
+                resizeIndex = it
+                dialog = Dlg.None
+            },
+            onDismiss = { dialog = Dlg.None }
+        )
+
+        Dlg.Audio -> {
+            if (vm.audioTracks.isEmpty()) {
+                AlertDialog(
+                    onDismissRequest = { dialog = Dlg.None },
+                    title = { Text("Audio tracks") },
+                    text = { Text("No selectable audio tracks.") },
+                    confirmButton = { TextButton(onClick = { dialog = Dlg.None }) { Text("Close") } }
+                )
+            } else {
+                ChoiceDialog(
+                    title = "Audio tracks",
+                    options = vm.audioTracks.map { it.label },
+                    selectedIndex = vm.audioTracks.indexOfFirst { it.selected },
+                    onSelect = {
+                        vm.selectAudio(vm.audioTracks[it])
+                        dialog = Dlg.None
+                    },
+                    onDismiss = { dialog = Dlg.None }
                 )
             }
         }
-    }
 
-    private fun formatTime(ms: Long): String {
-        val totalSeconds = ms / 1000
-        val hours = totalSeconds / 3600
-        val minutes = (totalSeconds % 3600) / 60
-        val seconds = totalSeconds % 60
-        return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds)
-    }
-}
-
-@Composable
-fun SettingsBottomSheet(
-    viewModel: PlayerViewModel,
-    onDismiss: () -> Unit,
-    showSpeed: () -> Unit,
-    showAudioTracks: () -> Unit,
-    showSubtitleTracks: () -> Unit,
-    showAspectRatio: () -> Unit
-) {
-    androidx.compose.material3.ModalBottomSheet(
-        sheetState = remember { androidx.compose.material3.ModalBottomSheetState(androidx.compose.material3.ModalBottomSheetValue.Hidden) },
-        sheetContent = {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Playback Settings", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-                Divider(modifier = Modifier.padding(vertical = 16.dp))
-                ListItem(text = "Playback Speed", trailing = { Text("${viewModel.speed.value}x") }, onClick = { onDismiss(); showSpeed() })
-                ListItem(text = "Audio Track", trailing = { 
-                    val tracks = viewModel.audioTracks.value
-                    if (tracks.isNotEmpty()) Text(tracks[viewModel.selectedAudioTrack.value.coerceIn(0, tracks.size - 1)].name) 
-                }, onClick = { onDismiss(); showAudioTracks() })
-                ListItem(text = "Subtitle Track", trailing = { 
-                    val tracks = viewModel.subtitleTracks.value
-                    if (tracks.isNotEmpty()) Text(tracks[viewModel.selectedSubtitleTrack.value.coerceIn(0, tracks.size - 1)].name) else Text("Off") 
-                }, onClick = { onDismiss(); showSubtitleTracks() })
-                ListItem(text = "Aspect Ratio", trailing = { Text(viewModel.aspectRatio.value.name) }, onClick = { onDismiss(); showAspectRatio() })
-                ListItem(text = "Subtitle Delay", trailing = { Text("${viewModel.subtitleDelay.value}ms") }, onClick = { /* show delay picker */ })
-                ListItem(text = "Sleep Timer", trailing = { Text("Off") }, onClick = { /* show sleep timer picker */ })
-            }
-        }
-    )
-}
-
-@Composable
-fun SpeedBottomSheet(currentSpeed: Float, onSpeedSelected: (Float) -> Unit) {
-    val speeds = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f, 4.0f)
-    androidx.compose.material3.ModalBottomSheet(
-        sheetState = remember { androidx.compose.material3.ModalBottomSheetState(androidx.compose.material3.ModalBottomSheetValue.Hidden) },
-        sheetContent = {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Playback Speed", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-                Divider(modifier = Modifier.padding(vertical = 16.dp))
-                androidx.compose.foundation.lazy.list.LazyColumn {
-                    items(speeds) { speed ->
-                        ListItem(
-                            text = "${speed}x",
-                            selected = speed == currentSpeed,
-                            onClick = { onSpeedSelected(speed) }
-                        )
+        Dlg.Subtitle -> AlertDialog(
+            onDismissRequest = { dialog = Dlg.None },
+            title = { Text("Subtitles") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OptionRow(
+                        label = "Off",
+                        selected = !vm.hasExternalSubtitle && vm.textTracks.none { it.selected }
+                    ) {
+                        vm.disableSubtitles()
+                        dialog = Dlg.None
+                    }
+                    vm.textTracks.forEach { track ->
+                        OptionRow(
+                            label = track.label,
+                            selected = !vm.hasExternalSubtitle && track.selected
+                        ) {
+                            vm.selectText(track)
+                            dialog = Dlg.None
+                        }
+                    }
+                    if (vm.hasExternalSubtitle) {
+                        OptionRow(label = "File: ${vm.externalSubtitleName}", selected = true) { }
+                    }
+                    TextButton(onClick = {
+                        dialog = Dlg.None
+                        subtitlePicker.launch(arrayOf("*/*"))
+                    }) {
+                        Text("Load subtitle file (.srt / .vtt)")
+                    }
+                    if (vm.hasExternalSubtitle) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Delay: ${vm.subtitleDelayMs} ms", modifier = Modifier.weight(1f))
+                            TextButton(onClick = { vm.adjustSubtitleDelay(-500L) }) { Text("-0.5s") }
+                            TextButton(onClick = { vm.adjustSubtitleDelay(500L) }) { Text("+0.5s") }
+                        }
                     }
                 }
-            }
-        }
-    )
-}
+            },
+            confirmButton = { TextButton(onClick = { dialog = Dlg.None }) { Text("Close") } }
+        )
 
-@Composable
-fun TrackSelectionBottomSheet(title: String, tracks: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, onDismiss: () -> Unit) {
-    androidx.compose.material3.ModalBottomSheet(
-        sheetState = remember { androidx.compose.material3.ModalBottomSheetState(androidx.compose.material3.ModalBottomSheetValue.Hidden) },
-        sheetContent = {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(title, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-                    IconButton(onClick = onDismiss) { Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = "Close") }
-                }
-                Divider(modifier = Modifier.padding(vertical = 16.dp))
-                ListItem(text = "Off", selected = selectedIndex == -1, onClick = { onSelect(-1); onDismiss() })
-                androidx.compose.foundation.lazy.list.LazyColumn {
-                    itemsIndexed(tracks) { index, name ->
-                        ListItem(text = name, selected = index == selectedIndex, onClick = { onSelect(index); onDismiss() })
-                    }
-                }
-            }
-        }
-    )
-}
-
-@Composable
-fun AspectRatioBottomSheet(currentRatio: PlayerViewModel.AspectRatio, onRatioSelected: (PlayerViewModel.AspectRatio) -> Unit) {
-    val ratios = listOf(
-        PlayerViewModel.AspectRatio.Fit,
-        PlayerViewModel.AspectRatio.Fill,
-        PlayerViewModel.AspectRatio.Crop,
-        PlayerViewModel.AspectRatio.Ratio16_9,
-        PlayerViewModel.AspectRatio.Ratio4_3
-    )
-    androidx.compose.material3.ModalBottomSheet(
-        sheetState = remember { androidx.compose.material3.ModalBottomSheetState(androidx.compose.material3.ModalBottomSheetValue.Hidden) },
-        sheetContent = {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Aspect Ratio", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
-                Divider(modifier = Modifier.padding(vertical = 16.dp))
-                androidx.compose.foundation.lazy.list.LazyColumn {
-                    items(ratios) { ratio ->
-                        ListItem(text = ratio.name, selected = ratio == currentRatio, onClick = { onRatioSelected(ratio) })
-                    }
-                }
-            }
-        }
-    )
-}
-
-@Composable
-fun ListItem(text: String, trailing: @Composable () -> Unit = {}, selected: Boolean = false, onClick: () -> Unit) {
-    androidx.compose.material3.Text(
-        text = text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp)
-            .background(if (selected) androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer else androidx.compose.material3.MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick),
-        color = if (selected) androidx.compose.material3.MaterialTheme.colorScheme.onPrimaryContainer else androidx.compose.material3.MaterialTheme.colorScheme.onSurface
-    )
-}
-
-class PlayerViewModelFactory(private val videoUri: Uri) : androidx.lifecycle.ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : androidx.lifecycle.ViewModel?> create(modelClass: Class<T>): T {
-        return PlayerViewModel(modelClass.getDeclaredConstructor().newInstance().apply { /* context injection */ }) as T
+        Dlg.Sleep -> ChoiceDialog(
+            title = "Sleep timer",
+            options = SLEEP_MINUTES.map { if (it == 0) "Off" else "$it minutes" },
+            selectedIndex = if (vm.sleepEndAtMs == 0L) 0 else -1,
+            onSelect = {
+                vm.setSleepTimer(SLEEP_MINUTES[it])
+                dialog = Dlg.None
+            },
+            onDismiss = { dialog = Dlg.None }
+        )
     }
+}
+
+private fun speedLabel(speed: Float): String =
+    if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
+
+private fun currentVolume(context: Context): Float {
+    val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    return am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+}
+
+private fun setVolume(context: Context, fraction: Float) {
+    val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    am.setStreamVolume(AudioManager.STREAM_MUSIC, (fraction * max).toInt().coerceIn(0, max), 0)
+}
+
+private fun currentBrightness(activity: android.app.Activity?): Float {
+    val value = activity?.window?.attributes?.screenBrightness ?: -1f
+    // -1 = ikut sistem; pakai 0.5 sebagai titik awal
+    return if (value < 0f) 0.5f else value
+}
+
+private fun setBrightness(activity: android.app.Activity?, value: Float) {
+    val window = activity?.window ?: return
+    val attrs = window.attributes
+    attrs.screenBrightness = value
+    window.attributes = attrs
 }
