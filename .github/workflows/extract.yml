@@ -3,51 +3,50 @@ name: Extract and Overwrite Repo
 on:
   push:
     branches:
-      - main # Ganti kalau branch utama lu bukan 'main' (misal: master)
-  workflow_dispatch: # Biar bisa dijalanin manual dari tab Actions
+      - main
+  workflow_dispatch:
 
 jobs:
   extract-and-overwrite:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # Wajib ada biar bisa push balik ke repo
+      contents: write
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # Biar history commit aman
+          fetch-depth: 0
+          # Pakai PAT lu biar push-nya dijamin lancar
+          token: ${{ secrets.MY_PAT }} 
 
-      - name: Unzip File
-        uses: montudor/action-zip@v1
-        with:
-          args: unzip -o Luvinotes-main.zip -d temp_extract
-
-      - name: Move Files to Root and Overwrite
+      - name: Unzip and Move to Root
         run: |
-          # Pindahkan semua isi dari folder dalam zip ke root repo
-          # Tanda /* memastikan yang dipindah isinya, bukan foldernya
+          # 1. Extract pakai unzip bawaan Ubuntu (bukan Docker, biar gak permission denied)
+          unzip -o Luvinotes-main.zip -d temp_extract
           
-          # Cek dulu apakah folder Luvinotes-main ada di dalam zip
+          # 2. Cek apakah di dalam zip ada folder Luvinotes-main
           if [ -d "temp_extract/Luvinotes-main" ]; then
             echo "Folder Luvinotes-main ditemukan. Memindahkan isinya ke root..."
+            
+            # Pindahkan semua file (termasuk hidden files)
             cp -rf temp_extract/Luvinotes-main/* .
-            cp -rf temp_extract/Luvinotes-main/.[!.]* . 2>/dev/null || true # Buat hidden files (.gitignore, .github, dll)
+            cp -rf temp_extract/Luvinotes-main/.[!.]* . 2>/dev/null || true
           else
-            echo "Folder tidak ditemukan, menganggap zip langsung berisi file root..."
+            echo "Folder tidak ditemukan, memindahkan langsung isi zip..."
             cp -rf temp_extract/* .
             cp -rf temp_extract/.[!.]* . 2>/dev/null || true
           fi
-
-          # Hapus folder temporary
+          
+          # 3. Hapus folder temporary (sekarang aman karena gak ada file milik root)
           rm -rf temp_extract
 
       - name: Commit and Push Changes
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "Argonstone-dev"
+          git config --global user.email "email-lu@example.com" # GANTI PAKE EMAIL GITHUB LU
           
-          git add .
+          git add -A
           
           # Cek apakah ada perubahan sebelum commit
           if git diff --staged --quiet; then
