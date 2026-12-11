@@ -25,12 +25,9 @@ jobs:
           cache: 'gradle'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          api-level: 34
-          ndk-version: r26c
-          build-tools-version: '34.0.0'
-          cmdline-tools-version: 'latest'
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0 ndk;26.1.10909125'
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
