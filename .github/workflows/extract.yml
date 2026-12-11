@@ -1,0 +1,58 @@
+name: Extract and Overwrite Repo
+
+on:
+  push:
+    branches:
+      - main # Ganti kalau branch utama lu bukan 'main' (misal: master)
+  workflow_dispatch: # Biar bisa dijalanin manual dari tab Actions
+
+jobs:
+  extract-and-overwrite:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Wajib ada biar bisa push balik ke repo
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Biar history commit aman
+
+      - name: Unzip File
+        uses: montudor/action-zip@v1
+        with:
+          args: unzip -o Luvinotes-main.zip -d temp_extract
+
+      - name: Move Files to Root and Overwrite
+        run: |
+          # Pindahkan semua isi dari folder dalam zip ke root repo
+          # Tanda /* memastikan yang dipindah isinya, bukan foldernya
+          
+          # Cek dulu apakah folder Luvinotes-main ada di dalam zip
+          if [ -d "temp_extract/Luvinotes-main" ]; then
+            echo "Folder Luvinotes-main ditemukan. Memindahkan isinya ke root..."
+            cp -rf temp_extract/Luvinotes-main/* .
+            cp -rf temp_extract/Luvinotes-main/.[!.]* . 2>/dev/null || true # Buat hidden files (.gitignore, .github, dll)
+          else
+            echo "Folder tidak ditemukan, menganggap zip langsung berisi file root..."
+            cp -rf temp_extract/* .
+            cp -rf temp_extract/.[!.]* . 2>/dev/null || true
+          fi
+
+          # Hapus folder temporary
+          rm -rf temp_extract
+
+      - name: Commit and Push Changes
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          
+          git add .
+          
+          # Cek apakah ada perubahan sebelum commit
+          if git diff --staged --quiet; then
+            echo "Tidak ada perubahan yang terdeteksi."
+          else
+            git commit -m "Auto-extract: Menimpa file root dari Luvinotes-main.zip"
+            git push
+          fi
